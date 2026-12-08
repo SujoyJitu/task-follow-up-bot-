@@ -11,6 +11,9 @@ CLICKUP_LIST_ID = os.getenv("CLICKUP_LIST_ID", "")
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 BOSS_TELEGRAM_ID = os.getenv("BOSS_TELEGRAM_ID", "")
+SLACK_BOT_TOKEN = os.getenv("SLACK_BOT_TOKEN", "")
+SLACK_APP_TOKEN = os.getenv("SLACK_APP_TOKEN", "")
+BOSS_SLACK_USER_ID = os.getenv("BOSS_SLACK_USER_ID", "")
 
 for _required_name, _required_value in (
     ("CLICKUP_API_TOKEN", CLICKUP_API_TOKEN),
@@ -18,3 +21,14 @@ for _required_name, _required_value in (
 ):
     if not _required_value:
         raise ValueError(f"Missing required environment variable: {_required_name}")
+
+
+def validate_slack_config() -> None:
+    """Raise a clear error when required Slack settings are missing."""
+    for name, value in (
+        ("SLACK_BOT_TOKEN", SLACK_BOT_TOKEN),
+        ("SLACK_APP_TOKEN", SLACK_APP_TOKEN),
+        ("BOSS_SLACK_USER_ID", BOSS_SLACK_USER_ID),
+    ):
+        if not value:
+            raise ValueError(f"Missing required environment variable: {name}")

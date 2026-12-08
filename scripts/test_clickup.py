@@ -1,5 +1,10 @@
 """Run a small interactive smoke test against ClickUp."""
 
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from datetime import datetime, timedelta
 
 from config import CLICKUP_LIST_ID
