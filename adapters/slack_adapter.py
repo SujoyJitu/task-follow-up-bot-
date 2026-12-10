@@ -9,11 +9,13 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 from slack_sdk import WebClient
 
 from brain.handler import handle_message
+from brain.messenger import Messenger
 from config import SLACK_APP_TOKEN, SLACK_BOT_TOKEN, validate_slack_config
 from models.common import CommonMessage
 
 logger = logging.getLogger(__name__)
 _user_email_cache: dict[str, str | None] = {}
+_user_id_email_cache: dict[str, str | None] = {}
 
 
 def _log_handler_error(error: Exception) -> None:
@@ -21,20 +23,102 @@ def _log_handler_error(error: Exception) -> None:
     logger.error("Slack handler failed (%s)", type(error).__name__)
 
 
+class SlackMessageError(Exception):
+    """A safe, short error code from a failed Slack message operation."""
+
+    def __init__(self, error_code: str) -> None:
+        self.error_code = error_code
+        super().__init__(error_code)
+
+
+class SlackDMError(SlackMessageError):
+    """A safe, short error code from a failed Slack DM operation."""
+
+
+def _slack_error_code(response: Any) -> str | None:
+    """Extract a Slack error code without including response details."""
+    if hasattr(response, "get") and response.get("ok") is False:
+        code = response.get("error")
+        return re.sub(r"[^A-Za-z0-9_-]", "", str(code))[:48] if code else "slack_error"
+    return None
+
+
+class SlackMessenger:
+    """Slack implementation of the brain messaging protocol."""
+
+    def __init__(self, client: WebClient | None = None) -> None:
+        self.client = client or WebClient(token=SLACK_BOT_TOKEN)
+
+    def send_dm(self, user_id: str, text: str) -> None:
+        """Open a direct conversation and send a message to a user."""
+        try:
+            conversation = self.client.conversations_open(users=user_id)
+            code = _slack_error_code(conversation)
+            if code:
+                raise SlackDMError(code)
+            channel_id = conversation["channel"]["id"]
+            if not channel_id:
+                raise SlackDMError("channel_not_found")
+            response = self.client.chat_postMessage(channel=channel_id, text=text)
+            code = _slack_error_code(response)
+            if code:
+                raise SlackDMError(code)
+        except SlackDMError as error:
+            logger.error("Slack DM failed: %s", error.error_code)
+            raise
+        except Exception as error:
+            error_response = getattr(error, "response", None)
+            code = error_response.get("error") if hasattr(error_response, "get") else None
+            safe_code = str(code) if code else type(error).__name__
+            safe_code = re.sub(r"[^A-Za-z0-9_-]", "", safe_code)[:48] or "slack_error"
+            logger.error("Slack DM failed: %s", safe_code)
+            raise SlackDMError(safe_code) from None
+
+    def send_channel_message(
+        self, channel_id: str, text: str, thread_id: str | None = None
+    ) -> None:
+        """Send a channel message, optionally in a thread."""
+        try:
+            response = self.client.chat_postMessage(
+                channel=channel_id, text=text, thread_ts=thread_id
+            )
+            code = _slack_error_code(response)
+            if code:
+                raise SlackMessageError(code)
+        except SlackMessageError as error:
+            logger.error("Slack message failed: %s", error.error_code)
+            raise
+        except Exception as error:
+            error_response = getattr(error, "response", None)
+            code = error_response.get("error") if hasattr(error_response, "get") else None
+            safe_code = str(code) if code else type(error).__name__
+            safe_code = re.sub(r"[^A-Za-z0-9_-]", "", safe_code)[:48] or "slack_error"
+            logger.error("Slack message failed: %s", safe_code)
+            raise SlackMessageError(safe_code) from None
+
+    def find_user_id_by_email(self, email: str) -> str | None:
+        """Look up and cache a Slack user ID by email; return None on failure."""
+        key = email.casefold().strip()
+        if key not in _user_id_email_cache:
+            try:
+                user = self.client.users_lookupByEmail(email=email)["user"]
+                _user_id_email_cache[key] = user.get("id")
+            except Exception as error:
+                _log_handler_error(error)
+                _user_id_email_cache[key] = None
+        return _user_id_email_cache[key]
+
+
 def send_dm(user_id: str, text: str) -> None:
     """Open a direct conversation and send a message to a user."""
-    client = WebClient(token=SLACK_BOT_TOKEN)
-    conversation = client.conversations_open(users=user_id)
-    channel_id = conversation["channel"]["id"]
-    client.chat_postMessage(channel=channel_id, text=text)
+    SlackMessenger().send_dm(user_id, text)
 
 
 def send_channel_message(
     channel_id: str, text: str, thread_id: str | None = None
 ) -> None:
     """Send a message to a channel, optionally in a thread."""
-    client = WebClient(token=SLACK_BOT_TOKEN)
-    client.chat_postMessage(channel=channel_id, text=text, thread_ts=thread_id)
+    SlackMessenger().send_channel_message(channel_id, text, thread_id)
 
 
 def get_user_email(user_id: str) -> str | None:
@@ -49,10 +133,11 @@ def get_user_email(user_id: str) -> str | None:
     return _user_email_cache[user_id]
 
 
-def create_app() -> App:
-    """Create the Slack Bolt app and register message handlers."""
+def create_app_with_messenger() -> tuple[App, SlackMessenger]:
+    """Create the Slack app and its messaging implementation."""
     validate_slack_config()
     app = App(token=SLACK_BOT_TOKEN)
+    messenger = SlackMessenger(app.client)
     try:
         bot_user_id = app.client.auth_test()["user_id"]
     except Exception as error:
@@ -89,7 +174,7 @@ def create_app() -> App:
                 thread_id=thread_id,
                 mentioned_user_ids=mentioned_user_ids,
             )
-            reply = handle_message(msg)
+            reply = handle_message(msg, messenger)
             if reply:
                 say(text=reply, thread_ts=thread_id)
         except Exception as error:
@@ -128,12 +213,18 @@ def create_app() -> App:
                 is_dm=True,
                 thread_id=thread_id,
             )
-            reply = handle_message(msg)
+            reply = handle_message(msg, messenger)
             if reply:
                 say(text=reply, thread_ts=thread_id)
         except Exception as error:
             _log_handler_error(error)
 
+    return app, messenger
+
+
+def create_app() -> App:
+    """Create the Slack Bolt app and register message handlers."""
+    app, _messenger = create_app_with_messenger()
     return app
 
 

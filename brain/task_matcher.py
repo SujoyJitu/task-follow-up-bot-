@@ -37,17 +37,7 @@ def find_tasks(
     ranked = ranked[:5]
     unfiltered = ranked
 
-    if assignee_user_ids:
-        from adapters.slack_adapter import get_user_email
-
-        emails = {email.casefold() for uid in assignee_user_ids if (email := get_user_email(uid))}
-        filtered = [task for task in ranked if any(
-            str(person.get("email") or "").casefold() in emails
-            for person in task.get("assignees", [])
-        )]
-        if filtered:
-            ranked = filtered
-    elif assignee_hint:
+    if assignee_hint:
         hint = assignee_hint.casefold()
         filtered = [task for task in ranked if any(
             hint in (str(person.get("username") or "") + " " + str(person.get("email") or "")).casefold()
