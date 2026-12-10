@@ -13,6 +13,7 @@ from config import SLACK_APP_TOKEN, SLACK_BOT_TOKEN, validate_slack_config
 from models.common import CommonMessage
 
 logger = logging.getLogger(__name__)
+_user_email_cache: dict[str, str | None] = {}
 
 
 def _log_handler_error(error: Exception) -> None:
@@ -34,6 +35,18 @@ def send_channel_message(
     """Send a message to a channel, optionally in a thread."""
     client = WebClient(token=SLACK_BOT_TOKEN)
     client.chat_postMessage(channel=channel_id, text=text, thread_ts=thread_id)
+
+
+def get_user_email(user_id: str) -> str | None:
+    """Look up a Slack user's email once and cache it in memory."""
+    if user_id not in _user_email_cache:
+        try:
+            user = WebClient(token=SLACK_BOT_TOKEN).users_info(user=user_id)["user"]
+            _user_email_cache[user_id] = user.get("profile", {}).get("email")
+        except Exception as error:
+            _log_handler_error(error)
+            _user_email_cache[user_id] = None
+    return _user_email_cache[user_id]
 
 
 def create_app() -> App:
@@ -59,6 +72,10 @@ def create_app() -> App:
             except Exception:
                 sender_name = sender_id
             text = re.sub(rf"<@{re.escape(bot_user_id)}>", "", event.get("text", "")).strip()
+            mentioned_user_ids = list(dict.fromkeys(
+                user_id for user_id in re.findall(r"<@([A-Z0-9]+)(?:\|[^>]*)?>", event.get("text", ""))
+                if user_id != bot_user_id
+            ))
             thread_id = event.get("thread_ts") or event.get("ts")
             msg = CommonMessage(
                 platform="slack",
@@ -70,12 +87,11 @@ def create_app() -> App:
                 is_mention=True,
                 is_dm=False,
                 thread_id=thread_id,
+                mentioned_user_ids=mentioned_user_ids,
             )
-            handle_message(msg)
-            say(
-                text="Got it, I received your message.",
-                thread_ts=thread_id,
-            )
+            reply = handle_message(msg)
+            if reply:
+                say(text=reply, thread_ts=thread_id)
         except Exception as error:
             _log_handler_error(error)
 
@@ -112,8 +128,9 @@ def create_app() -> App:
                 is_dm=True,
                 thread_id=thread_id,
             )
-            handle_message(msg)
-            say(text="Got your DM.", thread_ts=thread_id)
+            reply = handle_message(msg)
+            if reply:
+                say(text=reply, thread_ts=thread_id)
         except Exception as error:
             _log_handler_error(error)
 

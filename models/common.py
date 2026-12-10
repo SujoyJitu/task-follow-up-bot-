@@ -1,6 +1,6 @@
 """Common message representation for platform adapters."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -16,3 +16,4 @@ class CommonMessage:
     is_mention: bool
     is_dm: bool
     thread_id: str | None
+    mentioned_user_ids: list[str] = field(default_factory=list)
