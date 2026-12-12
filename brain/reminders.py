@@ -75,7 +75,7 @@ def process_due_followups(now_utc: datetime, messenger: Messenger) -> dict[str, 
             try:
                 messenger.send_dm(str(followup["assignee_slack_id"]), message)
             except Exception as error:
-                logger.warning(
+                logger.exception(
                     "reminder DM failed followup_id=%s code=%s",
                     followup_id, _error_code(error),
                 )
@@ -102,7 +102,7 @@ def process_due_followups(now_utc: datetime, messenger: Messenger) -> dict[str, 
                 str(followup.get("channel_id") or ""), message, followup.get("thread_id")
             )
         except Exception as error:
-            logger.warning(
+            logger.exception(
                 "escalation send failed followup_id=%s code=%s",
                 followup_id, _error_code(error),
             )

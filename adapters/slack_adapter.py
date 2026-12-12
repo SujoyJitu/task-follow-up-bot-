@@ -9,6 +9,8 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 from slack_sdk import WebClient
 
 from brain.handler import handle_message
+from brain import updates as update_brain
+from db.database import get_update
 from brain.messenger import Messenger
 from config import SLACK_APP_TOKEN, SLACK_BOT_TOKEN, validate_slack_config
 from models.common import CommonMessage
@@ -20,7 +22,7 @@ _user_id_email_cache: dict[str, str | None] = {}
 
 def _log_handler_error(error: Exception) -> None:
     """Log an error class without including potentially sensitive details."""
-    logger.error("Slack handler failed (%s)", type(error).__name__)
+    logger.exception("Slack handler failed (%s)", type(error).__name__)
 
 
 class SlackMessageError(Exception):
@@ -64,14 +66,14 @@ class SlackMessenger:
             if code:
                 raise SlackDMError(code)
         except SlackDMError as error:
-            logger.error("Slack DM failed: %s", error.error_code)
+            logger.exception("Slack DM failed: %s", error.error_code)
             raise
         except Exception as error:
             error_response = getattr(error, "response", None)
             code = error_response.get("error") if hasattr(error_response, "get") else None
             safe_code = str(code) if code else type(error).__name__
             safe_code = re.sub(r"[^A-Za-z0-9_-]", "", safe_code)[:48] or "slack_error"
-            logger.error("Slack DM failed: %s", safe_code)
+            logger.exception("Slack DM failed: %s", safe_code)
             raise SlackDMError(safe_code) from None
 
     def send_channel_message(
@@ -86,15 +88,32 @@ class SlackMessenger:
             if code:
                 raise SlackMessageError(code)
         except SlackMessageError as error:
-            logger.error("Slack message failed: %s", error.error_code)
+            logger.exception("Slack message failed: %s", error.error_code)
             raise
         except Exception as error:
             error_response = getattr(error, "response", None)
             code = error_response.get("error") if hasattr(error_response, "get") else None
             safe_code = str(code) if code else type(error).__name__
             safe_code = re.sub(r"[^A-Za-z0-9_-]", "", safe_code)[:48] or "slack_error"
-            logger.error("Slack message failed: %s", safe_code)
+            logger.exception("Slack message failed: %s", safe_code)
             raise SlackMessageError(safe_code) from None
+
+    def send_confirmation(self, user_id: str, text: str, update_id: int) -> tuple[str, str]:
+        """Send a DM with confirmation buttons and return its coordinates."""
+        conversation = self.client.conversations_open(users=user_id)
+        channel = str(conversation["channel"]["id"])
+        response = self.client.chat_postMessage(channel=channel, text=text, blocks=[
+            {"type": "section", "text": {"type": "mrkdwn", "text": text}},
+            {"type": "actions", "elements": [
+                {"type": "button", "text": {"type": "plain_text", "text": "Yes, update ClickUp"}, "style": "primary", "action_id": "confirm_update", "value": str(update_id)},
+                {"type": "button", "text": {"type": "plain_text", "text": "No, let me resend"}, "action_id": "reject_update", "value": str(update_id)},
+            ]},
+        ])
+        return channel, str(response["ts"])
+
+    def replace_message(self, channel_id: str, ts: str, text: str) -> None:
+        """Replace confirmation text and remove its buttons."""
+        self.client.chat_update(channel=channel_id, ts=ts, text=text, blocks=[])
 
     def find_user_id_by_email(self, email: str) -> str | None:
         """Look up and cache a Slack user ID by email; return None on failure."""
@@ -218,6 +237,31 @@ def create_app_with_messenger() -> tuple[App, SlackMessenger]:
                 say(text=reply, thread_ts=thread_id)
         except Exception as error:
             _log_handler_error(error)
+
+    def confirmation_action(ack: Any, body: dict[str, Any], action: dict[str, Any], accepted: bool) -> None:
+        """Handle one confirmation button without crashing the Slack app."""
+        ack()
+        try:
+            update_id = int(action.get("value", ""))
+            update = get_update(update_id)
+            if not update or update.get("status") != "open":
+                return
+            user_id = str(body.get("user", {}).get("id", ""))
+            from db.database import get_followup
+            followup = get_followup(int(update["followup_id"]))
+            if not followup or followup.get("assignee_slack_id") != user_id:
+                return
+            update_brain.resolve_confirmation(update_id, accepted, messenger)
+        except Exception as error:
+            _log_handler_error(error)
+
+    @app.action("confirm_update")
+    def confirm_action(ack: Any, body: dict[str, Any], action: dict[str, Any]) -> None:
+        confirmation_action(ack, body, action, True)
+
+    @app.action("reject_update")
+    def reject_action(ack: Any, body: dict[str, Any], action: dict[str, Any]) -> None:
+        confirmation_action(ack, body, action, False)
 
     return app, messenger
 

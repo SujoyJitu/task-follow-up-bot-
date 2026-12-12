@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 FRIENDLY_HELP = "I can help with task updates. Try: @bot how is the landing page task going?"
 BUSY_NO_MATCH = "AI is busy right now and I could not find a matching task. Please try again in a minute."
-GENERIC_ERROR = "Sorry, something went wrong."
+GENERIC_ERROR = "Sorry, something went wrong (ref {ref})."
 WHICH_TASK = "Which task do you mean?\n{options}\nAnswer with @bot 1 (or another number) in the same thread."
 NO_OPEN_QUESTION = "There is no open task question in this thread."
 NO_OPEN_TASKS = "I could not find any open tasks to choose from."
@@ -16,6 +16,15 @@ DM_SEND_FAILED = "I could not send a DM to {name} ({error_code})."
 ASSIGNEE_ACK = "Thanks for the update on {task_name}. I have passed it to the person who asked."
 NO_PENDING_FOLLOWUP = "I do not have a pending task update request for you."
 NO_PENDING_FOLLOWUPS = "No pending follow-ups."
+AWAITING_CONFIRMATION = "{name} sent an update and is confirming it."
+UPDATE_PROMPT = "Please send your progress (percent or a short description) and when you expect to submit."
+CONFIRM_BODY = "I read your update as:\n{summary}\n\nUpdate ClickUp?"
+CONFIRM_REJECTED = "Okay, nothing was changed. Please send the update again."
+CONFIRM_DONE = "Done, ClickUp is updated."
+CONFIRM_EXPIRED = "This confirmation expired."
+CLICKUP_FAILED = "ClickUp could not be updated. Please try confirming again."
+BOSS_UPDATED = "{name} updated '{task}': {progress}, expects to submit {eta}. ClickUp comment added. {optional}"
+BOSS_UNCONFIRMED = '{name} replied about \'{task}\' but did not confirm: "{raw}". ClickUp was not updated.'
 
 REMINDER_GENTLE = (
     "Hi {name}, a gentle reminder: {asker} is waiting for an update on '{task}'. "

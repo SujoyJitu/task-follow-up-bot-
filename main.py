@@ -1,6 +1,7 @@
 """Run the Slack bot in Socket Mode."""
 
 import logging
+import secrets
 from datetime import datetime, timezone
 from threading import Event
 
@@ -9,9 +10,11 @@ from slack_bolt.adapter.socket_mode import SocketModeHandler
 
 from adapters.slack_adapter import create_app_with_messenger
 from brain.reminders import process_due_followups
+from brain.updates import expire_stale_updates
 from brain.messenger import Messenger
 from config import SLACK_APP_TOKEN, TIMEZONE_ZONE
 from db.database import init_db
+from logging_setup import install_log_redaction
 
 logger = logging.getLogger(__name__)
 
@@ -20,13 +23,15 @@ def _run_reminders(messenger: Messenger) -> None:
     """Run one reminder tick without allowing errors to stop the scheduler."""
     try:
         process_due_followups(datetime.now(timezone.utc), messenger)
+        expire_stale_updates(datetime.now(timezone.utc), messenger)
     except Exception as error:
-        logger.error("Reminder run failed (%s)", type(error).__name__)
+        logger.exception("Reminder run failed (%s)", type(error).__name__)
 
 
 def main() -> None:
     """Start the Slack connection and stop cleanly on Ctrl+C."""
     logging.basicConfig(level=logging.INFO)
+    install_log_redaction()
     scheduler: BackgroundScheduler | None = None
     try:
         init_db()

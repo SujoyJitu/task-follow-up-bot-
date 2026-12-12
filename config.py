@@ -47,6 +47,10 @@ except ValueError as error:
 if not REMINDER_INTERVALS_MINUTES or any(value < 0 for value in REMINDER_INTERVALS_MINUTES):
     raise ValueError("REMINDER_INTERVALS_MINUTES must contain non-negative integers")
 ESCALATION_WAIT_MINUTES = _int_setting("ESCALATION_WAIT_MINUTES", 1440, 0)
+CLICKUP_IN_PROGRESS_STATUS = os.getenv("CLICKUP_IN_PROGRESS_STATUS", "in progress")
+CLICKUP_SUBMITTED_STATUS = os.getenv("CLICKUP_SUBMITTED_STATUS", "")
+CLICKUP_SET_DUE_DATE_FROM_ETA = os.getenv("CLICKUP_SET_DUE_DATE_FROM_ETA", "false").casefold() == "true"
+CONFIRM_EXPIRE_MINUTES = _int_setting("CONFIRM_EXPIRE_MINUTES", 30, 1)
 QUIET_HOURS_START = _int_setting("QUIET_HOURS_START", 22, 0, 23)
 QUIET_HOURS_END = _int_setting("QUIET_HOURS_END", 8, 0, 23)
 

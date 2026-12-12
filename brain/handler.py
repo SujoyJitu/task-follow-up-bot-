@@ -2,6 +2,7 @@
 
 import logging
 import re
+import secrets
 from datetime import datetime, timezone
 
 from rapidfuzz import fuzz
@@ -13,16 +14,15 @@ from brain.messenger import Messenger
 from brain.task_matcher import _tasks, find_tasks
 from brain.user_lookup import resolve_slack_id
 from db.database import (
-    add_reply,
     create_followup,
     delete_pending_choice,
     get_pending_choice,
     latest_pending_for_slack_user,
     list_pending_followups,
-    mark_replied,
     save_pending_choice,
 )
 from models.common import CommonMessage
+from brain.updates import handle_assignee_reply
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +62,11 @@ def _ask_for_update(task: dict, msg: CommonMessage, messenger: Messenger) -> str
         slack_id = resolve_slack_id(email, messenger) if email else None
         if not slack_id:
             notices.append(texts.SLACK_USER_NOT_FOUND.format(name=name, email=email or "no email"))
+            continue
+        from db.database import list_followups_for_task_assignee
+        awaiting = list_followups_for_task_assignee(str(task.get("id") or ""), slack_id, "awaiting_confirmation")
+        if awaiting:
+            notices.append(texts.AWAITING_CONFIRMATION.format(name=name))
             continue
         existing = next((item for item in list_pending_followups()
                          if str(item.get("task_id") or "") == str(task.get("id") or "")
@@ -173,17 +178,7 @@ def _handle_dm(msg: CommonMessage, messenger: Messenger) -> tuple[str | None, st
     """Record an assignee reply and return its reply and path label."""
     if len(msg.text.strip()) < 3:
         return None, "filtered_out"
-    followup = latest_pending_for_slack_user(msg.sender_id)
-    if not followup:
-        return texts.NO_PENDING_FOLLOWUP, "no_match"
-    add_reply(followup["id"], msg.text)
-    mark_replied(followup["id"])
-    messenger.send_dm(msg.sender_id, texts.ASSIGNEE_ACK.format(task_name=followup["task_name"]))
-    messenger.send_channel_message(
-        followup["channel_id"],
-        texts.relay_reply(followup["assignee_name"], followup["task_name"], msg.text),
-        followup["thread_id"],
-    )
+    handle_assignee_reply(msg, messenger)
     return None, "asked"
 
 
@@ -200,8 +195,9 @@ def handle_message(msg: CommonMessage, messenger: Messenger) -> str | None:
         return None
     except Exception as error:
         path = "no_match"
-        logger.error("Message handling failed (%s)", type(error).__name__)
-        return texts.GENERIC_ERROR
+        reference = secrets.token_hex(3).upper()
+        logger.exception("Message handling failed ref=%s (%s)", reference, type(error).__name__)
+        return texts.GENERIC_ERROR.format(ref=reference)
     finally:
         logger.info(
             "message platform=%s is_mention=%s is_dm=%s path=%s",

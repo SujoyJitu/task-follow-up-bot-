@@ -55,8 +55,84 @@ def init_db(db_path: str | Path | None = None) -> None:
                 chat_id TEXT, thread_id TEXT, asked_by_slack_id TEXT,
                 options_json TEXT, created_at TEXT
             );
+            CREATE TABLE IF NOT EXISTS pending_updates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, followup_id INTEGER, raw_text TEXT,
+                parsed_json TEXT, status TEXT, dm_channel_id TEXT, message_ts TEXT,
+                created_at TEXT, resolved_at TEXT
+            );
             """
         )
+
+
+def create_pending_update(followup_id: int, raw_text: str, parsed: dict[str, Any], db_path: str | Path | None = None, status: str = "draft") -> int:
+    """Store an update draft before sending its confirmation."""
+    with _connection(db_path) as connection:
+        if status not in {"draft", "open"}: raise ValueError("invalid update status")
+        cursor = connection.execute("INSERT INTO pending_updates (followup_id, raw_text, parsed_json, status, created_at) VALUES (?, ?, ?, ?, ?)", (followup_id, raw_text, json.dumps(parsed), status, _timestamp()))
+        return int(cursor.lastrowid)
+
+
+def get_update(update_id: int, db_path: str | Path | None = None) -> dict[str, Any] | None:
+    """Fetch one update and decode its parsed fields."""
+    with _connection(db_path) as connection:
+        row = connection.execute("SELECT * FROM pending_updates WHERE id = ?", (update_id,)).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["parsed"] = json.loads(result["parsed_json"] or "{}")
+        return result
+
+
+def get_open_update_for_slack_user(slack_id: str, db_path: str | Path | None = None) -> dict[str, Any] | None:
+    """Find the newest open update for an assignee."""
+    with _connection(db_path) as connection:
+        row = connection.execute("SELECT u.* FROM pending_updates u JOIN followups f ON f.id=u.followup_id WHERE f.assignee_slack_id=? AND u.status='open' ORDER BY u.created_at DESC, u.id DESC LIMIT 1", (slack_id,)).fetchone()
+        if not row:
+            return None
+        result = dict(row)
+        result["parsed"] = json.loads(result["parsed_json"] or "{}")
+        return result
+
+
+def set_update_message(update_id: int, channel: str, ts: str, db_path: str | Path | None = None) -> None:
+    """Store the Slack confirmation message coordinates."""
+    with _connection(db_path) as connection:
+        connection.execute("UPDATE pending_updates SET dm_channel_id=?, message_ts=? WHERE id=?", (channel, ts, update_id))
+
+
+def set_update_status(update_id: int, status: str, db_path: str | Path | None = None) -> None:
+    """Set a draft update status after confirmation is sent."""
+    if status not in {"open", "rejected"}: raise ValueError("invalid update status")
+    with _connection(db_path) as connection:
+        connection.execute("UPDATE pending_updates SET status=? WHERE id=? AND status='draft'", (status, update_id))
+
+
+def resolve_update(update_id: int, status: str, db_path: str | Path | None = None) -> None:
+    """Resolve an open update."""
+    if status not in {"confirmed", "rejected", "expired"}:
+        raise ValueError("invalid update status")
+    with _connection(db_path) as connection:
+        connection.execute("UPDATE pending_updates SET status=?, resolved_at=? WHERE id=? AND status IN ('open', 'draft')", (status, _timestamp(), update_id))
+
+
+def reject_stale_drafts(db_path: str | Path | None = None) -> None:
+    """Reject confirmation drafts older than five minutes."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+    with _connection(db_path) as connection:
+        connection.execute("UPDATE pending_updates SET status='rejected', resolved_at=? WHERE status='draft' AND created_at<=?", (_timestamp(), cutoff))
+
+
+def list_open_updates_older_than(minutes: int, db_path: str | Path | None = None) -> list[dict[str, Any]]:
+    """List open confirmations older than the requested age."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+    with _connection(db_path) as connection:
+        return [dict(row) for row in connection.execute("SELECT * FROM pending_updates WHERE status='open' AND created_at<=? ORDER BY created_at", (cutoff,)).fetchall()]
+
+
+def set_followup_status(followup_id: int, status: str, db_path: str | Path | None = None) -> None:
+    """Set a follow-up lifecycle status."""
+    with _connection(db_path) as connection:
+        connection.execute("UPDATE followups SET status=? WHERE id=?", (status, followup_id))
 
 
 def create_followup(
@@ -106,6 +182,19 @@ def latest_pending_for_slack_user(
             (slack_id,),
         ).fetchone()
         return dict(row) if row else None
+
+
+def get_followup(followup_id: int, db_path: str | Path | None = None) -> dict[str, Any] | None:
+    """Fetch one follow-up row."""
+    with _connection(db_path) as connection:
+        row = connection.execute("SELECT * FROM followups WHERE id=?", (followup_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def list_followups_for_task_assignee(task_id: str, slack_id: str, status: str, db_path: str | Path | None = None) -> list[dict[str, Any]]:
+    """Find follow-ups for one task, assignee, and lifecycle status."""
+    with _connection(db_path) as connection:
+        return [dict(row) for row in connection.execute("SELECT * FROM followups WHERE task_id=? AND assignee_slack_id=? AND status=? ORDER BY created_at DESC", (task_id, slack_id, status)).fetchall()]
 
 
 def list_pending_followups(db_path: str | Path | None = None) -> list[dict[str, Any]]:
