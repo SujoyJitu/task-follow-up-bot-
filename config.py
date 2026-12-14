@@ -4,11 +4,14 @@ import os
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from dotenv import load_dotenv
+from production import parse_list_ids
 
 load_dotenv()
 
 CLICKUP_API_TOKEN = os.getenv("CLICKUP_API_TOKEN", "")
 CLICKUP_LIST_ID = os.getenv("CLICKUP_LIST_ID", "")
+CLICKUP_LIST_IDS = parse_list_ids(os.getenv("CLICKUP_LIST_IDS", ""))
+CLICKUP_EFFECTIVE_LIST_IDS = parse_list_ids(os.getenv("CLICKUP_LIST_IDS", ""), CLICKUP_LIST_ID)
 TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
 LLM_API_KEY = os.getenv("LLM_API_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL", "")
@@ -17,6 +20,7 @@ BOSS_TELEGRAM_ID = os.getenv("BOSS_TELEGRAM_ID", "")
 SLACK_BOT_TOKEN = os.getenv("SLACK_BOT_TOKEN", "")
 SLACK_APP_TOKEN = os.getenv("SLACK_APP_TOKEN", "")
 BOSS_SLACK_USER_ID = os.getenv("BOSS_SLACK_USER_ID", "")
+OWNER_SLACK_USER_ID = os.getenv("OWNER_SLACK_USER_ID", "") or BOSS_SLACK_USER_ID
 TIMEZONE = os.getenv("TIMEZONE", "Asia/Dhaka") or "Asia/Dhaka"
 try:
     TIMEZONE_ZONE = ZoneInfo(TIMEZONE)
@@ -53,14 +57,6 @@ CLICKUP_SET_DUE_DATE_FROM_ETA = os.getenv("CLICKUP_SET_DUE_DATE_FROM_ETA", "fals
 CONFIRM_EXPIRE_MINUTES = _int_setting("CONFIRM_EXPIRE_MINUTES", 30, 1)
 QUIET_HOURS_START = _int_setting("QUIET_HOURS_START", 22, 0, 23)
 QUIET_HOURS_END = _int_setting("QUIET_HOURS_END", 8, 0, 23)
-
-for _required_name, _required_value in (
-    ("CLICKUP_API_TOKEN", CLICKUP_API_TOKEN),
-    ("CLICKUP_LIST_ID", CLICKUP_LIST_ID),
-):
-    if not _required_value:
-        raise ValueError(f"Missing required environment variable: {_required_name}")
-
 
 def validate_slack_config() -> None:
     """Raise a clear error when required Slack settings are missing."""

@@ -4,6 +4,8 @@ import logging
 import os
 import re
 import traceback
+from logging.handlers import RotatingFileHandler
+from pathlib import Path
 
 
 _PATTERNS = re.compile(r"xoxb-[A-Za-z0-9-]+|xapp-[A-Za-z0-9-]+|pk_[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+")
@@ -50,3 +52,16 @@ def install_log_redaction() -> None:
     redactor = SecretRedactionFilter()
     for handler in root.handlers:
         handler.addFilter(redactor)
+
+
+def configure_logging() -> None:
+    """Configure redacted console and rotating file logs."""
+    root = logging.getLogger()
+    root.setLevel(logging.INFO)
+    if not root.handlers:
+        root.addHandler(logging.StreamHandler())
+    log_dir = Path(__file__).resolve().parent / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    if not any(isinstance(handler, RotatingFileHandler) for handler in root.handlers):
+        root.addHandler(RotatingFileHandler(log_dir / "bot.log", maxBytes=1_048_576, backupCount=5, encoding="utf-8"))
+    install_log_redaction()

@@ -35,7 +35,7 @@ def _request(method: str, path: str, **kwargs: Any) -> httpx.Response:
     return response
 
 
-def _simplify_task(task: dict[str, Any]) -> dict[str, Any]:
+def _simplify_task(task: dict[str, Any], list_name: str = "") -> dict[str, Any]:
     """Return only the task fields used by this project."""
     due_date = task.get("due_date")
     if due_date is not None:
@@ -55,19 +55,23 @@ def _simplify_task(task: dict[str, Any]) -> dict[str, Any]:
         "status": status.get("status") if isinstance(status, dict) else status,
         "due_date": due_date,
         "assignees": assignees,
+        "list_name": list_name,
     }
 
 
 def get_tasks(list_id: str) -> list[dict[str, Any]]:
     """Fetch and simplify all tasks in a ClickUp list."""
     response = _request("GET", f"/list/{list_id}/task")
-    return [_simplify_task(task) for task in response.json().get("tasks", [])]
+    payload = response.json()
+    list_name = payload.get("list", {}).get("name", "")
+    return [_simplify_task(task, list_name or (task.get("list") or {}).get("name", "")) for task in payload.get("tasks", [])]
 
 
 def get_task(task_id: str) -> dict[str, Any]:
     """Fetch and simplify one ClickUp task."""
     response = _request("GET", f"/task/{task_id}")
-    return _simplify_task(response.json())
+    task = response.json()
+    return _simplify_task(task, (task.get("list") or {}).get("name", ""))
 
 
 def add_comment(task_id: str, text: str) -> None:

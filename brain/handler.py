@@ -43,7 +43,7 @@ def _basic_matches(text: str) -> list[dict]:
 
 def _choice_options(matches: list[dict]) -> list[dict]:
     """Keep only task fields needed to resume a numbered selection."""
-    keys = ("id", "name", "status", "due_date", "assignees", "score")
+    keys = ("id", "name", "status", "due_date", "assignees", "score", "list_name")
     return [{key: task.get(key) for key in keys} for task in matches[:5]]
 
 
@@ -143,7 +143,7 @@ def _handle_mention(msg: CommonMessage, messenger: Messenger) -> tuple[str, str]
         if len(matches) > 1 and matches[0]["score"] - matches[1]["score"] < 15:
             options = _choice_options(matches)
             save_pending_choice(msg.chat_id, msg.thread_id, msg.sender_id, options)
-            formatted = "\n".join(f"{i}. {item.get('name', '')}" for i, item in enumerate(options, 1))
+            formatted = "\n".join(f"{i}. {item.get('name', '')}" + (f" [{item.get('list_name')}]" if item.get("list_name") else "") for i, item in enumerate(options, 1))
             return texts.WHICH_TASK.format(options=formatted), "choice_saved"
         return _ask_for_update(matches[0], msg, messenger), "fallback"
     if not detected["is_task_query"]:
@@ -161,7 +161,7 @@ def _handle_mention(msg: CommonMessage, messenger: Messenger) -> tuple[str, str]
         if not options:
             return texts.NO_OPEN_TASKS, "no_match"
         save_pending_choice(msg.chat_id, msg.thread_id, msg.sender_id, options)
-        formatted = "\n".join(f"{i}. {item.get('name', '')}" for i, item in enumerate(options, 1))
+        formatted = "\n".join(f"{i}. {item.get('name', '')}" + (f" [{item.get('list_name')}]" if item.get("list_name") else "") for i, item in enumerate(options, 1))
         return texts.WHICH_TASK.format(options=formatted), "choice_saved"
     matches = find_tasks(hint, msg.mentioned_user_ids, detected["assignee_hint"])
     if not matches:
@@ -169,7 +169,7 @@ def _handle_mention(msg: CommonMessage, messenger: Messenger) -> tuple[str, str]
     if len(matches) > 1 and matches[0]["score"] - matches[1]["score"] < 15:
         options = _choice_options(matches)
         save_pending_choice(msg.chat_id, msg.thread_id, msg.sender_id, options)
-        formatted = "\n".join(f"{i}. {item.get('name', '')}" for i, item in enumerate(options, 1))
+        formatted = "\n".join(f"{i}. {item.get('name', '')}" + (f" [{item.get('list_name')}]" if item.get("list_name") else "") for i, item in enumerate(options, 1))
         return texts.WHICH_TASK.format(options=formatted), "choice_saved"
     return _ask_for_update(matches[0], msg, messenger), "asked"
 

@@ -5,7 +5,7 @@ from typing import Any
 
 from rapidfuzz import fuzz
 
-from config import CLICKUP_LIST_ID
+from config import CLICKUP_EFFECTIVE_LIST_IDS
 from integrations.clickup import get_tasks
 
 _CACHE_SECONDS = 60.0
@@ -17,7 +17,7 @@ def _tasks() -> list[dict[str, Any]]:
     global _cached_tasks, _cache_time
     now = time.monotonic()
     if now - _cache_time >= _CACHE_SECONDS:
-        _cached_tasks = get_tasks(CLICKUP_LIST_ID)
+        _cached_tasks = [task for list_id in CLICKUP_EFFECTIVE_LIST_IDS for task in get_tasks(list_id)]
         _cache_time = now
     return _cached_tasks
 

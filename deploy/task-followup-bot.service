@@ -1,0 +1,16 @@
+[Unit]
+Description=Task Follow-up Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=taskbot
+WorkingDirectory=/opt/task-followup-bot
+ExecStart=/opt/task-followup-bot/venv/bin/python /opt/task-followup-bot/main.py
+Restart=always
+RestartSec=10
+EnvironmentFile=/opt/task-followup-bot/.env
+
+[Install]
+WantedBy=multi-user.target

@@ -14,4 +14,6 @@ __pycache__/
 *.sqlite
 *.sqlite3
 data/
+data/backups/
+logs/
 user_map.json
